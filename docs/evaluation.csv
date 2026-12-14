@@ -1,0 +1,3 @@
+regle,vrais_positifs,faux_positifs,faux_negatifs,precision_regle,rappel
+montant,431,180,91,0.705,0.826
+rafale,64,19,0,0.771,1.0
