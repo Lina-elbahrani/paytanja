@@ -1,0 +1,58 @@
+# Cibles : make up | topics | cassandra | producteur | app | init-moyennes | batch | evaluation | compter
+.RECIPEPREFIX = >
+KAFKA   ?= kafka-1
+SPARK   ?= spark
+CASS    ?= cassandra-1
+KBIN    ?= /opt/kafka/bin
+BOOT_INT ?= kafka-1:9092
+BOOT_EXT ?= localhost:9092
+PKGS    ?= org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.0,org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.12.0
+JOUR    ?= $(shell date -u +%F)
+SUBMIT   = docker exec -e BOOTSTRAP=$(BOOT_INT) -e PYTHONPATH=/app:/app/streaming $(SPARK) /opt/spark/bin/spark-submit \
+           --master "local[2]" --driver-memory 1500m --py-files /app/commun.py,/app/streaming/regles.py,/app/streaming/sinks.py --packages $(PKGS)
+
+up:                       ## installation en une commande : services + topics + tables Cassandra
+> docker compose --profile kafka up -d
+> docker compose up -d cassandra-1
+> sleep 45
+> $(MAKE) topics cassandra
+> docker exec $(SPARK) pip install -q "pandas<3" "pyarrow<22" cassandra-driver
+
+topics:
+> for T in transactions alertes; do docker exec $(KAFKA) $(KBIN)/kafka-topics.sh --bootstrap-server $(BOOT_INT) \
+    --create --if-not-exists --topic $$T --partitions 6 --replication-factor 3 --config min.insync.replicas=2; done
+> docker exec $(KAFKA) $(KBIN)/kafka-topics.sh --bootstrap-server $(BOOT_INT) --describe --topic transactions
+
+cassandra:
+> docker exec -i $(CASS) cqlsh < cql/schema.cql
+
+producteur:
+> BOOTSTRAP=$(BOOT_EXT) python producer/producteur.py
+
+app:                      ## les 5 requetes de streaming (ou : make app ONLY=bronze,montant)
+> $(SUBMIT) /app/streaming/app.py $(if $(ONLY),--only $(ONLY),)
+
+init-moyennes:
+> $(SUBMIT) /app/batch/init_moyennes.py
+
+batch:                    ## make batch JOUR=2026-12-27
+> $(SUBMIT) /app/batch/silver.py $(JOUR)
+> $(SUBMIT) /app/batch/controle.py $(JOUR)
+> $(SUBMIT) /app/batch/gold.py $(JOUR)
+
+gold:                     ## affiche les tables Gold
+> $(SUBMIT) /app/batch/afficher.py
+
+evaluation:
+> $(SUBMIT) /app/batch/evaluation.py
+
+compter:                  ## test de redemarrage : total = distincts = messages confirmes
+> $(SUBMIT) /app/batch/compter.py
+
+test-controle:            ## doit ECHOUER (jour sans donnees) : prouve que le controle est bloquant
+> -$(SUBMIT) /app/batch/controle.py 2020-01-01
+
+latence:
+> BOOTSTRAP=$(BOOT_EXT) python outils/latence.py 60
+
+.PHONY: gold test-controle up topics cassandra producteur app init-moyennes batch evaluation compter latence
