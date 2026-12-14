@@ -57,3 +57,6 @@ latence:
 > BOOTSTRAP=$(BOOT_EXT) python outils/latence.py 60
 
 .PHONY: gold test-controle up topics cassandra producteur app init-moyennes batch evaluation compter latence
+
+stop-app:                 ## arrete l'application de streaming
+> docker exec $(SPARK) bash -c 'for d in /proc/[0-9]*; do tr "\0" " " < $$d/cmdline 2>/dev/null | grep -q "stream[i]ng/app.py" && kill $${d#/proc/}; done; true'
