@@ -5,7 +5,7 @@ SPARK   ?= spark
 CASS    ?= cassandra-1
 KBIN    ?= /opt/kafka/bin
 BOOT_INT ?= kafka-1:9092
-BOOT_EXT ?= localhost:9092
+BOOT_EXT ?= localhost:19092
 PKGS    ?= org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.0,org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.12.0
 JOUR    ?= $(shell date -u +%F)
 SUBMIT   = docker exec -e BOOTSTRAP=$(BOOT_INT) -e PYTHONPATH=/app:/app/streaming $(SPARK) /opt/spark/bin/spark-submit \
@@ -14,16 +14,17 @@ SUBMIT   = docker exec -e BOOTSTRAP=$(BOOT_INT) -e PYTHONPATH=/app:/app/streamin
 up:                       ## installation en une commande : services + topics + tables Cassandra
 > docker compose --profile kafka up -d
 > docker compose up -d cassandra-1
-> sleep 45
 > $(MAKE) topics cassandra
 > docker exec $(SPARK) pip install -q "pandas<3" "pyarrow<22" cassandra-driver
 
 topics:
+> until docker exec $(KAFKA) $(KBIN)/kafka-topics.sh --bootstrap-server $(BOOT_INT) --list >/dev/null 2>&1; do echo "attente de Kafka..."; sleep 5; done
 > for T in transactions alertes; do docker exec $(KAFKA) $(KBIN)/kafka-topics.sh --bootstrap-server $(BOOT_INT) \
     --create --if-not-exists --topic $$T --partitions 6 --replication-factor 3 --config min.insync.replicas=2; done
 > docker exec $(KAFKA) $(KBIN)/kafka-topics.sh --bootstrap-server $(BOOT_INT) --describe --topic transactions
 
 cassandra:
+> until docker exec $(CASS) cqlsh -e "DESCRIBE KEYSPACES" >/dev/null 2>&1; do echo "attente de Cassandra..."; sleep 5; done
 > docker exec -i $(CASS) cqlsh < cql/schema.cql
 
 producteur:
