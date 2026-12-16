@@ -2,7 +2,7 @@
 import os
 from commun import get_spark, t
 
-REGLES = ["montant", "rafale"]
+REGLES = ["montant", "rafale", "commercant", "voyage"]
 
 
 def calculer(spark):

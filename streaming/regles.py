@@ -37,3 +37,40 @@ def rafale(key, pdfs, state):
     state.setTimeoutTimestamp(max(int((dernier + FENETRE + RETARD) * 1000),
                                   state.getCurrentWatermarkMs() + 1))
     yield pd.DataFrame(alertes, columns=["tx_id", "regle", "score", "ts"])
+
+
+# ---------- Bonus : commercant a risque (liste de surveillance) ----------
+COMMERCANTS_RISQUE = ["M013", "M047", "M088"]
+
+
+def alertes_commercant(lot):
+    return (lot.filter(F.col("commercant_id").isin(COMMERCANTS_RISQUE))
+               .select("tx_id", F.lit("commercant").alias("regle"), F.lit(1.0).alias("score"), "ts"))
+
+
+# ---------- Bonus : voyage impossible (> 300 km en moins de 30 min, event time) ----------
+VOYAGE_ETAT = "t double, lat double, lon double"
+DISTANCE_KM, DUREE_S = 300, 30 * 60
+
+
+def distance_km(la1, lo1, la2, lo2):
+    from math import asin, cos, radians, sin, sqrt
+    a = sin(radians(la2 - la1) / 2) ** 2 + cos(radians(la1)) * cos(radians(la2)) * sin(radians(lo2 - lo1) / 2) ** 2
+    return 12742 * asin(sqrt(a))
+
+
+def voyage(key, pdfs, state):
+    if state.hasTimedOut:
+        state.remove()
+        return
+    prec = tuple(state.get) if state.exists else None
+    lot = pd.concat(list(pdfs)).sort_values("ts")
+    alertes = []
+    for r in lot.itertuples():
+        t = r.ts.timestamp()
+        if prec and 0 <= t - prec[0] <= DUREE_S and distance_km(prec[1], prec[2], r.lat, r.lon) > DISTANCE_KM:
+            alertes.append((r.tx_id, "voyage", 1.0, r.ts))
+        prec = (t, r.lat, r.lon)
+    state.update(prec)
+    state.setTimeoutTimestamp(max(int((prec[0] + DUREE_S + RETARD) * 1000), state.getCurrentWatermarkMs() + 1))
+    yield pd.DataFrame(alertes, columns=["tx_id", "regle", "score", "ts"])

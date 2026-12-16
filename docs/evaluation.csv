@@ -1,3 +1,5 @@
 regle,vrais_positifs,faux_positifs,faux_negatifs,precision_regle,rappel
-montant,431,180,91,0.705,0.826
-rafale,64,19,0,0.771,1.0
+commercant,49,56,0,0.467,1.0
+montant,2483,1109,503,0.691,0.832
+rafale,444,137,3,0.764,0.993
+voyage,28,29,2,0.491,0.933

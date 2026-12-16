@@ -6,7 +6,7 @@ CASS    ?= cassandra-1
 KBIN    ?= /opt/kafka/bin
 BOOT_INT ?= kafka-1:9092
 BOOT_EXT ?= localhost:19092
-PKGS    ?= org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.0,org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.12.0
+PKGS    ?= org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.4,org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.12.0
 JOUR    ?= $(shell date -u +%F)
 SUBMIT   = docker exec -e BOOTSTRAP=$(BOOT_INT) -e PYTHONPATH=/app:/app/streaming $(SPARK) /opt/spark/bin/spark-submit \
            --master "local[2]" --driver-memory 1500m --py-files /app/commun.py,/app/streaming/regles.py,/app/streaming/sinks.py --packages $(PKGS)
@@ -60,3 +60,9 @@ latence:
 
 stop-app:                 ## arrete l'application de streaming
 > docker exec $(SPARK) bash -c 'for d in /proc/[0-9]*; do tr "\0" " " < $$d/cmdline 2>/dev/null | grep -q "stream[i]ng/app.py" && kill $${d#/proc/}; done; true'
+
+export-grafana:           ## ecrit les CSV du tableau de bord Grafana dans docs/grafana
+> $(SUBMIT) /app/batch/export_grafana.py
+
+dashboard:                ## tout en un : Silver+Gold, evaluation, export CSV (make dashboard JOUR=2026-12-15)
+> $(MAKE) batch evaluation export-grafana

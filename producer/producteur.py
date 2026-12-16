@@ -21,6 +21,17 @@ CLE_PSEUDO = os.getenv("PSEUDO_KEY")                  # bonus : pseudonymisation
 ref = random.Random(42)                               # memes cartes a chaque lancement
 CARTES = {f"C{i:04d}": (ref.uniform(50, 500), ref.choice(list(VILLES))) for i in range(500)}
 COMMERCANTS = [f"M{i:03d}" for i in range(100)]
+RISQUE = ["M013", "M047", "M088"]                      # liste de surveillance (meme liste que streaming/regles.py)
+SAINS = [m for m in COMMERCANTS if m not in RISQUE]
+
+
+def km(la1, lo1, la2, lo2):
+    from math import asin, cos, radians, sin, sqrt
+    a = sin(radians(la2 - la1) / 2) ** 2 + cos(radians(la1)) * cos(radians(la2)) * sin(radians(lo2 - lo1) / 2) ** 2
+    return 12742 * asin(sqrt(a))
+
+
+LOIN = {c: [v for v in VILLES if km(*VILLES[c], *VILLES[v]) > 300] for c in VILLES}   # villes a > 300 km
 
 
 def pseudonymiser(carte):
@@ -51,19 +62,25 @@ class Generateur:
             if self.bloquees.get(c, 0) <= t:
                 return c
 
-    def transaction(self, carte, montant, t, etiquette=None):
+    def transaction(self, carte, montant, t, etiquette=None, ville=None):
         h = self.hist[carte]
         h.append(t)
         while h[0] <= t - 60:
             h.popleft()
         if etiquette == "rafale" and len(h) <= 5:   # fraude seulement a partir du 6e paiement
             etiquette = None
-        ville = CARTES[carte][1]
+        ville = ville or CARTES[carte][1]
+        if etiquette == "commercant":
+            commercant = random.choice(RISQUE)
+        elif random.random() < 0.002:                # visite legitime d'un commercant surveille (faux positif)
+            commercant = random.choice(RISQUE)
+        else:
+            commercant = random.choice(SAINS)
         return {"tx_id": str(uuid.uuid4()),
                 "carte_id": pseudonymiser(carte) if CLE_PSEUDO else carte,
                 "montant": round(montant, 2), "ville": ville,
                 "lat": VILLES[ville][0], "lon": VILLES[ville][1],
-                "commercant_id": random.choice(COMMERCANTS),
+                "commercant_id": commercant,
                 "ts": self.horodatage(t), "fraude_injectee": etiquette}
 
     def planifier(self, t):
@@ -79,6 +96,15 @@ class Generateur:
             c = self.libre(t)
             self.bloquees[c] = t + 30
             self.rafales.append({"carte": c, "quand": t, "restant": 8, "pas": 1, "vraie": True})
+        elif self.demande == "commercant":
+            c = self.libre(t)
+            self.demande = None
+            return self.transaction(c, CARTES[c][0] * random.uniform(0.5, 1.5), t, "commercant")
+        elif self.demande == "voyage":
+            c = self.libre(t)
+            self.demande = None
+            return self.transaction(c, CARTES[c][0] * random.uniform(0.5, 1.5), t, "voyage",
+                                    ville=random.choice(LOIN[CARTES[c][1]]))
         elif self.demande == "montant":
             c = self.libre(t)
             self.demande = None
@@ -101,6 +127,11 @@ class Generateur:
             return self.transaction(c, moy * random.uniform(8, 20), t, "montant")
         if x < 0.007:
             return self.transaction(c, moy * random.uniform(10.5, 14), t)   # gros achat legitime
+        if x < 0.0085:                      # paiement chez un commercant surveille
+            return self.transaction(c, moy * random.uniform(0.5, 1.5), t, "commercant")
+        if x < 0.0095:                      # voyage impossible : meme carte, ville a > 300 km
+            return self.transaction(c, moy * random.uniform(0.5, 1.5), t, "voyage",
+                                    ville=random.choice(LOIN[CARTES[c][1]]))
         return self.transaction(c, moy * random.uniform(0.5, 1.5), t)
 
 

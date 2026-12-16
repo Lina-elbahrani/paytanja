@@ -41,7 +41,8 @@ def q_montant(spark):
     def traiter(lot, batch_id):
         s = lot.sparkSession
         s.sql(f"REFRESH TABLE {t('gold.moyenne_carte')}")      # relit la table mise a jour par le batch
-        sinks.ecrire_alertes_kafka(regles.alertes_montant(lot, s.table(t("gold.moyenne_carte"))))
+        alertes = regles.alertes_montant(lot, s.table(t("gold.moyenne_carte"))).union(regles.alertes_commercant(lot))
+        sinks.ecrire_alertes_kafka(alertes)
     return (lire(spark, "transactions", SCHEMA_TX).writeStream.queryName("montant")
             .foreachBatch(traiter).option("checkpointLocation", f"{CHK}/montant")
             .trigger(processingTime="2 seconds").start())
@@ -61,8 +62,22 @@ def q_rafale(spark):
             .trigger(processingTime="2 seconds").start())
 
 
+def q_voyage(spark):
+    tx = lire(spark, "transactions", SCHEMA_TX).select("tx_id", "carte_id", "ts", "lat", "lon") \
+        .withWatermark("ts", f"{regles.RETARD} seconds")
+    alertes = tx.groupBy("carte_id").applyInPandasWithState(
+        regles.voyage, regles.RAFALE_SORTIE, regles.VOYAGE_ETAT, "append",
+        GroupStateTimeout.EventTimeTimeout)
+    sortie = alertes.select(F.col("tx_id").alias("key"),
+                            F.to_json(F.struct("tx_id", "regle", "score", "ts")).alias("value"))
+    return (sortie.writeStream.queryName("voyage").format("kafka")
+            .option("kafka.bootstrap.servers", BOOTSTRAP).option("topic", "alertes")
+            .option("checkpointLocation", f"{CHK}/voyage").outputMode("append")
+            .trigger(processingTime="2 seconds").start())
+
+
 REQUETES = {"bronze": q_bronze, "bronze_alertes": q_bronze_alertes, "cassandra": q_cassandra,
-            "montant": q_montant, "rafale": q_rafale}
+            "montant": q_montant, "rafale": q_rafale, "voyage": q_voyage}
 
 if __name__ == "__main__":
     choix = (sys.argv[sys.argv.index("--only") + 1].split(",") if "--only" in sys.argv
