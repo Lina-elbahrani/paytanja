@@ -113,8 +113,8 @@ docs/        évaluation et CSV         tests/       test local
 
 ## Limites
 
-- Environnement de TP : un seul nœud Cassandra, Spark en `local[2]`.
+- Environnement  : un seul nœud Cassandra, Spark en `local[2]`.
 - Données synthétiques : les taux de précision et de rappel dépendent du générateur.
 - Une carte nouvelle n'a pas de moyenne avant le prochain batch quotidien.
-- Les requêtes Spark partagent deux cœurs ; la latence médiane dépasse l'objectif de 5 s.
+- Les requêtes Spark partagent deux cœurs .
 
